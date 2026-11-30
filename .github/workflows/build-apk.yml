@@ -40,9 +40,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ github.sha }}
+          key: gradle-${{ runner.os }}-v3-${{ github.sha }}
           restore-keys: |
-            gradle-${{ runner.os }}-
+            gradle-${{ runner.os }}-v3-
 
       - name: Install npm dependencies
         run: npm ci
@@ -103,11 +103,19 @@ jobs:
 
       - name: Build debug APK
         working-directory: apps/message-web/android
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-build-cache --stacktrace
 
       - name: Build release APK (signed with generated keystore)
         working-directory: apps/message-web/android
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease --no-build-cache --stacktrace
+
+      - name: Capture build outputs (always, for debugging)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-outputs
+          path: apps/message-web/android/app/build/outputs/
+          retention-days: 7
 
       - name: Collect APKs and check
         id: collect

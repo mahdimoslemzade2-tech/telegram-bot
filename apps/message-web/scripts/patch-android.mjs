@@ -200,8 +200,8 @@ if (existsSync(gradlePath)) {
   gradle = gradle.replace(
     /release\s*\{\s*minifyEnabled\s+false\s*proguardFiles\s+getDefaultProguardFile\('proguard-android\.txt'\),\s*'proguard-rules\.pro'\s*\}/,
     `release {
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
         }`
   );
@@ -222,6 +222,17 @@ if (!existsSync(debugKeystore)) {
   } catch (e) {
     console.log('⚠ keytool not available; skipping keystore generation (CI will generate one)');
   }
+}
+
+/* ---------- variables.gradle: pin compile/target SDK to a stable version ---------- */
+const varPath = join(androidDir, 'variables.gradle');
+if (existsSync(varPath)) {
+  let v = readFileSync(varPath, 'utf8');
+  // Capacitor 8 may ship with compileSdk=36 (Android 16 preview); pin to 35 for stable builds.
+  v = v.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 35');
+  v = v.replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 35');
+  writeFileSync(varPath, v, 'utf8');
+  console.log('✓ variables.gradle pinned to compileSdk/targetSdk 35');
 }
 
 /* ---------- proguard-rules.pro (keep Capacitor + WebView) ---------- */
