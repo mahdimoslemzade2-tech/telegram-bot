@@ -128,13 +128,14 @@ const gradlePath = join(androidDir, 'app/build.gradle');
 if (existsSync(gradlePath)) {
   let gradle = readFileSync(gradlePath, 'utf8');
 
-  // 1) Insert signingConfigs block before buildTypes (if not present)
+  // 1) Insert signingConfigs block before buildTypes (if not present).
+  //    Use a project-file relative path ("debug.keystore") so it resolves
+  //    to <projectDir>/debug.keystore regardless of where the build runs.
   if (!gradle.includes('signingConfigs {')) {
-    const keystorePath = join(androidDir, 'debug.keystore').replace(/\\/g, '/');
     const block = `
     signingConfigs {
         release {
-            def ksFile = file(System.getenv("G95_KEYSTORE") ?: "${keystorePath}")
+            def ksFile = rootProject.file(System.getenv("G95_KEYSTORE") ?: "debug.keystore")
             if (ksFile.exists()) {
                 storeFile ksFile
                 storePassword System.getenv("G95_KEYSTORE_PASSWORD") ?: "android"
@@ -147,9 +148,11 @@ if (existsSync(gradlePath)) {
     gradle = gradle.replace(/(\s*)buildTypes\s*\{/, block + '\n$1buildTypes {');
   }
 
-  // 2) Attach signingConfig signingConfigs.release to the release buildType
+  // 2) Attach signingConfig signingConfigs.release to the release buildType.
+  //    Match from "buildTypes {" through the first "release {" (no nested brace
+  //    in Capacitor's default so [^{]* works) and inject signingConfig right
+  //    after release {.
   if (!gradle.includes('signingConfig signingConfigs.release')) {
-    // Match "release {" inside a buildTypes block
     gradle = gradle.replace(
       /(buildTypes\s*\{[^{}]*release\s*\{)/,
       '$1\n            signingConfig signingConfigs.release'
@@ -160,7 +163,7 @@ if (existsSync(gradlePath)) {
   console.log('✓ build.gradle patched (signing)');
 }
 
-/* ---------- Generate debug.keystore if missing ---------- */
+/* ---------- Generate debug.keystore if missing (placed in android/ root = rootProject) ---------- */
 const debugKeystore = join(androidDir, 'debug.keystore');
 if (!existsSync(debugKeystore)) {
   try {
