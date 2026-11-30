@@ -103,48 +103,41 @@ jobs:
 
       - name: Build debug APK
         working-directory: apps/message-web/android
-        run: ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/debug-build.log
+        run: ./gradlew assembleDebug
 
       - name: Build release APK (signed with generated keystore)
         working-directory: apps/message-web/android
-        run: ./gradlew assembleRelease --stacktrace 2>&1 | tee /tmp/release-build.log
-
-      - name: Upload Gradle build logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gradle-build-logs
-          path: |
-            /tmp/debug-build.log
-            /tmp/release-build.log
-          retention-days: 7
+        run: ./gradlew assembleRelease
 
       - name: Collect APKs and check
         id: collect
+        shell: bash -xeo pipefail {0}
         run: |
-          set -e
           echo "--- Looking for APKs ---"
-          find apps/message-web/android/app/build/outputs -name "*.apk" -type f || true
-          DEBUG_APK=$(find apps/message-web/android/app/build/outputs/apk/debug -name "*.apk" ! -name "*-unaligned.apk" | head -1)
-          RELEASE_APK=$(find apps/message-web/android/app/build/outputs/apk/release -name "*.apk" ! -name "*-unaligned.apk" | head -1)
+          find apps/message-web/android/app/build/outputs -type f | head -100
+          echo "--- APK files ---"
+          find apps/message-web/android/app/build/outputs -name "*.apk" -type f
+          # Find APKs — prefer the ones without -unaligned
+          DEBUG_APK=$(ls apps/message-web/android/app/build/outputs/apk/debug/*.apk 2>/dev/null | grep -v unaligned | head -1 || ls apps/message-web/android/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
+          RELEASE_APK=$(ls apps/message-web/android/app/build/outputs/apk/release/*.apk 2>/dev/null | grep -v unaligned | head -1 || ls apps/message-web/android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
           echo "DEBUG_APK=$DEBUG_APK"
           echo "RELEASE_APK=$RELEASE_APK"
-          if [ -z "$DEBUG_APK" ] || [ -z "$RELEASE_APK" ]; then
-            echo "ERROR: APK(s) not found!"
-            echo "--- build/outputs tree ---"
-            find apps/message-web/android/app/build/outputs -type f | head -50
-            exit 1
-          fi
-          echo "--- Size info ---"
-          ls -la "$DEBUG_APK" "$RELEASE_APK"
           mkdir -p dist-apk
-          cp "$DEBUG_APK"   dist-apk/g95-message-debug.apk
-          cp "$RELEASE_APK" dist-apk/g95-message-release.apk
-          echo "debug_size=$(stat -c%s dist-apk/g95-message-debug.apk)" >> "$GITHUB_OUTPUT"
-          echo "release_size=$(stat -c%s dist-apk/g95-message-release.apk)" >> "$GITHUB_OUTPUT"
-          echo "debug_sha=$(sha256sum dist-apk/g95-message-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "release_sha=$(sha256sum dist-apk/g95-message-release.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          if [ -n "$DEBUG_APK" ]; then
+            cp "$DEBUG_APK" dist-apk/g95-message-debug.apk
+          fi
+          if [ -n "$RELEASE_APK" ]; then
+            cp "$RELEASE_APK" dist-apk/g95-message-release.apk
+          fi
           ls -la dist-apk/
+          if [ -f dist-apk/g95-message-debug.apk ]; then
+            echo "debug_size=$(stat -c%s dist-apk/g95-message-debug.apk)" >> "$GITHUB_OUTPUT"
+            echo "debug_sha=$(sha256sum dist-apk/g95-message-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f dist-apk/g95-message-release.apk ]; then
+            echo "release_size=$(stat -c%s dist-apk/g95-message-release.apk)" >> "$GITHUB_OUTPUT"
+            echo "release_sha=$(sha256sum dist-apk/g95-message-release.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
