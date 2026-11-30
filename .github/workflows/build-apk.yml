@@ -81,6 +81,24 @@ jobs:
         working-directory: apps/message-web
         run: node scripts/patch-android.mjs
 
+      - name: Show patched files
+        working-directory: apps/message-web
+        run: |
+          echo "=== ANDROID MANIFEST ==="
+          cat android/app/src/main/AndroidManifest.xml
+          echo "=== BUILD.GRADLE (APP) ==="
+          cat android/app/build.gradle
+          echo "=== LOCAL.PROPERTIES ==="
+          cat android/local.properties
+          echo "=== ls -la android/ ==="
+          ls -la android/
+          echo "=== ls android/app/src/main/res/values/ ==="
+          ls -la android/app/src/main/res/values/
+
+      - name: Make gradlew executable
+        working-directory: apps/message-web/android
+        run: chmod +x gradlew
+
       - name: Build debug APK
         working-directory: apps/message-web/android
         run: ./gradlew assembleDebug
