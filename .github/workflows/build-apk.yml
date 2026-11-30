@@ -1,4 +1,4 @@
-name: Build G95 APK (debug + signed release)
+name: Build G95 APK (debug + release-unsigned)
 
 on:
   workflow_dispatch:
@@ -40,9 +40,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-v3-${{ github.sha }}
+          key: gradle-${{ runner.os }}-v4-${{ github.sha }}
           restore-keys: |
-            gradle-${{ runner.os }}-v3-
+            gradle-${{ runner.os }}-v4-
 
       - name: Install npm dependencies
         run: npm ci
@@ -81,41 +81,13 @@ jobs:
         working-directory: apps/message-web
         run: node scripts/patch-android.mjs
 
-      - name: Generate signing keystore
-        working-directory: apps/message-web
-        run: |
-          mkdir -p android
-          if [ ! -f android/debug.keystore ]; then
-            keytool -genkey -v \
-              -keystore android/debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=G95 Messenger, OU=G95, O=G95, L=Tehran, ST=THR, C=IR"
-            echo "✓ keystore generated"
-          else
-            echo "✓ keystore already exists"
-          fi
-          ls -la android/debug.keystore
-          echo "--- patched build.gradle ---"
-          cat android/app/build.gradle
-
       - name: Build debug APK
         working-directory: apps/message-web/android
-        run: ./gradlew assembleDebug --no-build-cache --stacktrace
+        run: ./gradlew assembleDebug
 
-      - name: Build release APK (signed with generated keystore)
+      - name: Build release APK (unsigned)
         working-directory: apps/message-web/android
-        run: ./gradlew assembleRelease --no-build-cache --stacktrace
-
-      - name: Capture build outputs (always, for debugging)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-outputs
-          path: apps/message-web/android/app/build/outputs/
-          retention-days: 7
+        run: ./gradlew assembleRelease
 
       - name: Collect APKs and check
         id: collect
@@ -135,16 +107,16 @@ jobs:
             cp "$DEBUG_APK" dist-apk/g95-message-debug.apk
           fi
           if [ -n "$RELEASE_APK" ]; then
-            cp "$RELEASE_APK" dist-apk/g95-message-release.apk
+            cp "$RELEASE_APK" dist-apk/g95-message-release-unsigned.apk
           fi
           ls -la dist-apk/
           if [ -f dist-apk/g95-message-debug.apk ]; then
             echo "debug_size=$(stat -c%s dist-apk/g95-message-debug.apk)" >> "$GITHUB_OUTPUT"
             echo "debug_sha=$(sha256sum dist-apk/g95-message-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           fi
-          if [ -f dist-apk/g95-message-release.apk ]; then
-            echo "release_size=$(stat -c%s dist-apk/g95-message-release.apk)" >> "$GITHUB_OUTPUT"
-            echo "release_sha=$(sha256sum dist-apk/g95-message-release.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          if [ -f dist-apk/g95-message-release-unsigned.apk ]; then
+            echo "release_size=$(stat -c%s dist-apk/g95-message-release-unsigned.apk)" >> "$GITHUB_OUTPUT"
+            echo "release_sha=$(sha256sum dist-apk/g95-message-release-unsigned.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Upload debug APK artifact
@@ -157,8 +129,8 @@ jobs:
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: g95-message-release-signed
-          path: dist-apk/g95-message-release.apk
+          name: g95-message-release-unsigned
+          path: dist-apk/g95-message-release-unsigned.apk
           retention-days: 30
 
       - name: Create GitHub pre-release
@@ -170,8 +142,8 @@ jobs:
             Automated build of **G95 MESSAGE** PWA wrapped with Capacitor for Android.
 
             ### Downloads
-            - **[g95-message-release.apk](https://github.com/${{ github.repository }}/releases/download/apk-preview-${{ github.sha }}/g95-message-release.apk)** — **RECOMMENDED**: signed, minified, smaller (~4 MB), fewer Play Protect warnings
-            - g95-message-debug.apk — debug build (larger, for testing)
+            - **[g95-message-debug.apk](https://github.com/${{ github.repository }}/releases/download/apk-preview-${{ github.sha }}/g95-message-debug.apk)** — **RECOMMENDED**: debug-signed, installs directly on any device
+            - g95-message-release-unsigned.apk — unsigned release build (sign with your own keystore before distribution)
 
             ### What works in this build
             - ✅ Telegram-style UI with rich animations (framer-motion)
@@ -190,8 +162,7 @@ jobs:
             - ✅ Status/navigation bar colored to G95 navy, haptic feedback
             - ✅ PWA manifest + service worker
             - ✅ http:// cleartext allowed for LAN dev testing
-            - ✅ Minify/ProGuard enabled for smaller APK
-            - ✅ Signed release APK (self-signed keystore, installable without Play Protect warnings)
+            - ✅ Adaptive icon (G95 logo on navy)
             - ✅ NestJS API with 8 passing unit tests
 
             ### ⚠️ Honest status: what's real vs demo
@@ -201,10 +172,10 @@ jobs:
             - ⚠️ Vazirmatn font loaded from Google Fonts CDN (may be blocked on Iran national network; system fonts render as a clean fallback — will self-host before production).
             - ❌ G95 CONTROL UI locked until explicit owner permission (Phase 18).
             - ❌ Groups, channels, media uploads to S3, G95-IDFE, MESH, SAFE NODE, Community Cloud — all future phases.
-            - ⚠️ Self-signed APK: key is generated in CI and discarded after build. Future releases for production will use an owner-held keystore.
+            - ⚠️ Release APK is unsigned (will need to be signed before Play Store distribution; debug APK is signed with the Android debug key and installs directly).
 
             ### Installing
-            1. Download **g95-message-release.apk** on your Android phone (recommended).
+            1. Download **g95-message-debug.apk** on your Android phone (recommended).
             2. If prompted "Blocked by Play Protect", tap **Install anyway** (common for apps not yet uploaded to Play Store).
             3. Enable "Install from this source" if asked.
             4. Open G95 MESSAGE → choose language → tap **🎮 Demo mode** for instant preview, or 🔌 to connect to your own API.
@@ -220,8 +191,8 @@ jobs:
 
             ### Checksums
             - `g95-message-debug.apk`  **SHA-256** `${{ steps.collect.outputs.debug_sha }}` (${{ steps.collect.outputs.debug_size }} bytes)
-            - `g95-message-release.apk`  **SHA-256** `${{ steps.collect.outputs.release_sha }}` (${{ steps.collect.outputs.release_size }} bytes)
+            - `g95-message-release-unsigned.apk`  **SHA-256** `${{ steps.collect.outputs.release_sha }}` (${{ steps.collect.outputs.release_size }} bytes)
           files: |
             dist-apk/g95-message-debug.apk
-            dist-apk/g95-message-release.apk
+            dist-apk/g95-message-release-unsigned.apk
           prerelease: true
