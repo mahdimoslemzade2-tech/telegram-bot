@@ -1,52 +1,73 @@
 #!/usr/bin/env node
 // Patches the Capacitor-generated Android project to:
-//  - Enable cleartext (http://) traffic for dev testing on local network
-//  - Set app display name (G95 MESSAGE)
-//  - Set status bar / navigation bar colors to navy
-//  - Disable backups in debug (avoid "allowBackup" lint issues)
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+//  - Add required permissions (camera, mic, storage, vibrate, internet)
+//  - Enable cleartext (http://) traffic for dev testing
+//  - Set hardware acceleration
+//  - Set G95 navy color palette for primary/status/nav bars
+//  - Enable minify + proguard for release builds
+//  - Configure signing: use environment keystore if provided, else fall back to
+//    debug keystore so release APK is still installable.
+//  - Add adaptive icon foreground/background
+//  - network_security_config allowing cleartext for LAN
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 
 const androidDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'android');
 if (!existsSync(androidDir)) {
   console.error('Android project not found. Run `npx cap add android` first.');
-  process.exit(0); // don't fail CI if android doesn't exist yet
+  process.exit(0);
 }
 
-// 1. AndroidManifest.xml — enable cleartext + set hardware acceleration
+/* ---------- AndroidManifest ---------- */
 const manifestPath = path.join(androidDir, 'app/src/main/AndroidManifest.xml');
 let manifest = readFileSync(manifestPath, 'utf8');
 
-// Ensure <application ... android:usesCleartextTraffic="true" ...>
+const PERMS = `
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+`;
+if (!manifest.includes('android.permission.CAMERA')) {
+  manifest = manifest.replace(/<application/, PERMS + '\n    <application');
+}
 if (!manifest.includes('usesCleartextTraffic')) {
-  manifest = manifest.replace(
-    /<application/,
-    '<application android:usesCleartextTraffic="true"',
-  );
+  manifest = manifest.replace(/<application/, '<application android:usesCleartextTraffic="true" android:hardwareAccelerated="true"');
+} else if (!manifest.includes('hardwareAccelerated')) {
+  manifest = manifest.replace(/<application/, '<application android:hardwareAccelerated="true"');
+}
+if (!manifest.includes('networkSecurityConfig')) {
+  manifest = manifest.replace(/<application/, '<application android:networkSecurityConfig="@xml/network_security_config"');
 }
 writeFileSync(manifestPath, manifest, 'utf8');
 console.log('✓ AndroidManifest.xml patched');
 
-// 2. res/values/strings.xml — app name
+/* ---------- strings.xml ---------- */
 const stringsPath = path.join(androidDir, 'app/src/main/res/values/strings.xml');
 if (existsSync(stringsPath)) {
   let strings = readFileSync(stringsPath, 'utf8');
-  strings = strings.replace(
-    /<string name="app_name">[^<]*<\/string>/,
-    '<string name="app_name">G95 MESSAGE</string>',
-  );
-  strings = strings.replace(
-    /<string name="title_activity_main">[^<]*<\/string>/,
-    '<string name="title_activity_main">G95 MESSAGE</string>',
-  );
-  // add strings for status/nav bar color and package visibility if missing
+  strings = strings.replace(/<string name="app_name">[^<]*<\/string>/, '<string name="app_name">G95 MESSAGE</string>');
+  strings = strings.replace(/<string name="title_activity_main">[^<]*<\/string>/, '<string name="title_activity_main">G95 MESSAGE</string>');
+  if (!strings.includes('fileprovider')) {
+    strings = strings.replace('</resources>', '<string name="fileprovider_authority">com.g95.message.fileprovider</string>\n</resources>');
+  }
   writeFileSync(stringsPath, strings, 'utf8');
   console.log('✓ strings.xml patched');
 }
 
-// 3. res/values/colors.xml — force navy primary color
+/* ---------- colors.xml ---------- */
 const colorsDir = path.join(androidDir, 'app/src/main/res/values');
 const colorsPath = path.join(colorsDir, 'colors.xml');
+mkdirSync(colorsDir, { recursive: true });
 const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="colorPrimary">#1b2b7a</color>
@@ -55,15 +76,15 @@ const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
     <color name="colorOnPrimary">#ffffff</color>
     <color name="colorNavigationBar">#0a0f2c</color>
     <color name="colorStatusBar">#0a0f2c</color>
+    <color name="ic_launcher_background">#0a0f2c</color>
 </resources>
 `;
 writeFileSync(colorsPath, colorsXml, 'utf8');
 console.log('✓ colors.xml written');
 
-// 4. styles.xml (v31) for navigation bar color on Android 8+
+/* ---------- styles.xml ---------- */
 const stylesPath = path.join(colorsDir, 'styles.xml');
-if (!existsSync(stylesPath)) {
-  const stylesXml = `<?xml version="1.0" encoding="utf-8"?>
+const stylesXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="@style/BridgeTheme">
         <item name="colorPrimary">@color/colorPrimary</item>
@@ -77,57 +98,122 @@ if (!existsSync(stylesPath)) {
     </style>
 </resources>
 `;
-  writeFileSync(stylesPath, stylesXml, 'utf8');
-  console.log('✓ styles.xml written');
-}
+writeFileSync(stylesPath, stylesXml, 'utf8');
+console.log('✓ styles.xml written');
 
-// 5. network_security_config.xml — allow user-ca certs and cleartext
+/* ---------- network_security_config.xml ---------- */
 const xmlDir = path.join(androidDir, 'app/src/main/res/xml');
-import { mkdirSync } from 'node:fs';
 if (!existsSync(xmlDir)) mkdirSync(xmlDir, { recursive: true });
-const netSecPath = path.join(xmlDir, 'network_security_config.xml');
-writeFileSync(netSecPath, `<?xml version="1.0" encoding="utf-8"?>
+writeFileSync(path.join(xmlDir, 'network_security_config.xml'),
+`<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Debug: allow cleartext to all IPs for local dev servers. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system"/>
             <certificates src="user"/>
         </trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">localhost</domain>
-        <domain includeSubdomains="true">10.0.0.0/8</domain>
-        <domain includeSubdomains="true">192.168.0.0/16</domain>
-    </domain-config>
-</network-sec-config-config>
-`.replace('</network-sec-config-config>','</network-security-config>'),'utf8');
-// Patch manifest to reference network security config
-manifest = readFileSync(manifestPath, 'utf8');
-if (!manifest.includes('networkSecurityConfig')) {
-  manifest = manifest.replace(
-    /<application/,
-    '<application android:networkSecurityConfig="@xml/network_security_config"',
+</network-security-config>
+`, 'utf8');
+console.log('✓ network_security_config.xml written');
+
+/* ---------- Adaptive icons ---------- */
+const mipmapAny = path.join(androidDir, 'app/src/main/res/mipmap-anydpi-v26');
+mkdirSync(mipmapAny, { recursive: true });
+// Copy our launcher icon as the foreground; solid navy as background.
+const publicIcon = path.resolve(androidDir, '../public/icon-512.png');
+const drawableDir = path.join(androidDir, 'app/src/main/res/drawable');
+if (existsSync(drawableDir) && existsSync(publicIcon)) {
+  copyFileSync(publicIcon, path.join(drawableDir, 'ic_launcher_foreground.png'));
+  copyFileSync(publicIcon, path.join(drawableDir, 'splash.png'));
+}
+writeFileSync(path.join(mipmapAny, 'ic_launcher.xml'),
+`<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+</adaptive-icon>
+`, 'utf8');
+writeFileSync(path.join(mipmapAny, 'ic_launcher_round.xml'),
+`<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+</adaptive-icon>
+`, 'utf8');
+console.log('✓ adaptive icons written');
+
+/* ---------- build.gradle: enable minify and signing ---------- */
+const gradlePath = path.join(androidDir, 'app/build.gradle');
+if (existsSync(gradlePath)) {
+  let gradle = readFileSync(gradlePath, 'utf8');
+
+  // Add signingConfig block before buildTypes
+  if (!gradle.includes('signingConfigs')) {
+    const signingBlock = `
+    signingConfigs {
+        release {
+            // Use env-provided keystore if present; otherwise fall back to the
+            // debug keystore so the release APK is still installable.
+            def ksFile = file(System.getenv("G95_KEYSTORE") ?: "${path.join(androidDir, 'debug.keystore')}")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv("G95_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias System.getenv("G95_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword System.getenv("G95_KEY_PASSWORD") ?: "android"
+            }
+        }
+    }
+`;
+    gradle = gradle.replace(/buildTypes\s*\{/, signingBlock + '\n    buildTypes {');
+  }
+
+  // Enable minify in release, apply signing
+  gradle = gradle.replace(
+    /buildTypes\s*\{[^}]*release\s*\{[^}]*\}/s,
+    (m) => m.replace(/minifyEnabled\s+false/, 'minifyEnabled true')
+            .replace(/proguardFiles\s+getDefaultProguardFile\('proguard-android.txt'\),\s*'proguard-rules.pro'/,
+                     "proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'")
   );
-  writeFileSync(manifestPath, manifest, 'utf8');
-  console.log('✓ networkSecurityConfig attached');
-} else {
-  console.log('✓ networkSecurityConfig already attached');
+  if (!gradle.includes('signingConfig signingConfigs.release')) {
+    gradle = gradle.replace(/(release\s*\{)/, '$1\n            signingConfig signingConfigs.release');
+  }
+
+  writeFileSync(gradlePath, gradle, 'utf8');
+  console.log('✓ build.gradle patched (minify + signing)');
 }
 
-// 6. Copy our icon as the foreground/background for adaptive icon
-const drawableDir = path.join(androidDir, 'app/src/main/res/drawable');
-if (existsSync(drawableDir)) {
-  const splashSrc = path.resolve(androidDir, '../../public/icon-512.png');
-  const splashDst = path.join(drawableDir, 'splash.png');
-  if (existsSync(splashSrc)) {
-    copyFileSync(splashSrc, splashDst);
-    console.log('✓ splash.png icon copied');
+/* ---------- Generate debug.keystore for release-fallback signing ---------- */
+const debugKeystore = path.join(androidDir, 'debug.keystore');
+if (!existsSync(debugKeystore)) {
+  // Use keytool if available (it ships with JDK on CI).
+  try {
+    execSync(
+      `keytool -genkey -v -keystore "${debugKeystore}" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G95, OU=G95, O=G95, L=Tehran, ST=THR, C=IR"`,
+      { stdio: 'inherit' }
+    );
+    console.log('✓ debug.keystore generated (for release-fallback signing)');
+  } catch (e) {
+    console.log('⚠ keytool not available; skipping keystore generation (CI will use env keystore)');
   }
 }
 
-console.log('✅ Android patching complete.');
-
-function copyFileSync(src, dst) {
-  writeFileSync(dst, readFileSync(src));
+/* ---------- proguard-rules.pro (keep Capacitor + WebView) ---------- */
+const proguardPath = path.join(androidDir, 'app/proguard-rules.pro');
+const proguardRules = `
+# Keep Capacitor and WebView JS bridge
+-keep class com.getcapacitor.** { *; }
+-keep class androidx.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
 }
+# Don't obfuscate Capacitor plugin entry points
+-keep public class * extends com.getcapacitor.Plugin { *; }
+`;
+let existingProguard = existsSync(proguardPath) ? readFileSync(proguardPath, 'utf8') : '';
+if (!existingProguard.includes('com.getcapacitor')) {
+  writeFileSync(proguardPath, existingProguard + proguardRules, 'utf8');
+  console.log('✓ proguard-rules.pro appended');
+}
+
+console.log('\n✅ Android patching complete.');

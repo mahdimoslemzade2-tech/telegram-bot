@@ -9,7 +9,7 @@ import { t, type Lang } from '@/lib/i18n';
  * (Capacitor) with no API base URL configured, OR when the server is
  * unreachable. The user must enter the URL of a running G95 API.
  */
-export function ServerSetup({ lang, onConnected }: { lang: Lang; onConnected: () => void }) {
+export function ServerSetup({ lang, onConnected, onDemo }: { lang: Lang; onConnected: () => void; onDemo: () => void }) {
   const [url, setUrl] = useState(getApiBase() || '');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
@@ -68,12 +68,21 @@ export function ServerSetup({ lang, onConnected }: { lang: Lang; onConnected: ()
               ⚠️ {error}
             </div>
           )}
-          <p className="mt-4 text-xs opacity-60 leading-relaxed">
-            {lang === 'fa' && 'در حالت توسعه، سرور را روی کامپیوتر یا Codespaces اجرا کنید و آدرس اینترنتی آن را وارد کنید. بدون سرور فعال، بخش ثبت‌نام کار نخواهد کرد.'}
-            {lang === 'en' && 'In development, run the API on your computer/Codespaces and enter its public URL. Without a running server, registration will not work.'}
-            {lang === 'es' && 'En desarrollo, ejecuta la API en tu ordenador/Codespaces e introduce su URL pública. Sin servidor, el registro no funcionará.'}
-            {lang === 'ar' && 'في وضع التطوير، قم بتشغيل الـAPI وأدخل عنوانها. بدون خادم يعمل، لن يعمل التسجيل.'}
-          </p>
+          <div className="mt-4 pt-4 border-t border-white/10 space-y-2">
+            <button
+              className="btn-primary w-full"
+              style={{background: 'linear-gradient(135deg, #10b981 0%, #065f46 100%)', boxShadow:'0 6px 20px rgba(16,185,129,0.35)'}}
+              onClick={onDemo}
+            >
+              🎮 {lang === 'fa' ? 'حالت دمو (بدون نیاز به سرور)' : lang === 'en' ? 'Demo mode (no server needed)' : lang === 'es' ? 'Modo demo (sin servidor)' : 'الوضع التجريبي (بدون خادم)'}
+            </button>
+            <p className="text-xs opacity-60 leading-relaxed">
+              {lang === 'fa' && 'در حالت دمو، همه چیز روی دستگاه شبیه‌سازی می‌شود. برای تست طراحی UI، انیمیشن‌ها، چت، تماس صوتی/تصویری از این حالت استفاده کنید. اتصال به سرور واقعی از طریق دکمه اتصال بالا انجام می‌شود.'}
+              {lang === 'en' && 'In demo mode everything runs on-device. Use it to explore the UI, animations, chats, and voice/video call screens. Connect to a real server above.'}
+              {lang === 'es' && 'En modo demo todo funciona en el dispositivo para explorar la UI, animaciones, chats y llamadas.'}
+              {lang === 'ar' && 'في الوضع التجريبي يعمل كل شيء على الجهاز لاستكشاف الواجهة والمحادثات والمكالمات.'}
+            </p>
+          </div>
         </GlassCard>
       </div>
     </div>

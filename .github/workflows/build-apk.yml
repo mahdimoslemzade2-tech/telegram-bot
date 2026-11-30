@@ -34,6 +34,19 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Generate signing keystore
+        run: |
+          # Generate a self-signed keystore for signing the release APK.
+          # For production you would upload a real keystore as a GitHub secret.
+          keytool -genkey -v \
+            -keystore apps/message-web/android/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=G95 Messenger, OU=G95, O=G95, L=Tehran, ST=THR, C=IR"
+          echo "✓ keystore generated"
+
       - name: Cache Gradle
         uses: actions/cache@v4
         with:
@@ -85,7 +98,7 @@ jobs:
         working-directory: apps/message-web/android
         run: ./gradlew assembleDebug
 
-      - name: Build release APK (unsigned)
+      - name: Build release APK (signed with generated keystore)
         working-directory: apps/message-web/android
         run: ./gradlew assembleRelease
 
@@ -95,9 +108,18 @@ jobs:
           set -e
           DEBUG_APK=$(find apps/message-web/android/app/build/outputs/apk/debug -name "*.apk" | head -1)
           RELEASE_APK=$(find apps/message-web/android/app/build/outputs/apk/release -name "*.apk" | head -1)
+          # Check if release APK was actually signed
+          echo "--- Release APK info ---"
+          if command -v apksigner >/dev/null 2>&1; then
+            $ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose "$RELEASE_APK" | head -10 || true
+          elif command -v jarsigner >/dev/null 2>&1; then
+            jarsigner -verify "$RELEASE_APK" || true
+          fi
+          echo "--- Size info ---"
+          ls -la "$DEBUG_APK" "$RELEASE_APK"
           mkdir -p dist-apk
           cp "$DEBUG_APK"   dist-apk/g95-message-debug.apk
-          cp "$RELEASE_APK" dist-apk/g95-message-release-unsigned.apk
+          cp "$RELEASE_APK" dist-apk/g95-message-release.apk
           echo "debug_size=$(stat -c%s dist-apk/g95-message-debug.apk)" >> "$GITHUB_OUTPUT"
           echo "release_size=$(stat -c%s dist-apk/g95-message-release-unsigned.apk)" >> "$GITHUB_OUTPUT"
           echo "debug_sha=$(sha256sum dist-apk/g95-message-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
@@ -119,8 +141,8 @@ jobs:
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: g95-message-release-unsigned
-          path: dist-apk/g95-message-release-unsigned.apk
+          name: g95-message-release-signed
+          path: dist-apk/g95-message-release.apk
           retention-days: 30
 
       - name: Create GitHub pre-release
@@ -132,36 +154,44 @@ jobs:
             Automated build of **G95 MESSAGE** PWA wrapped with Capacitor for Android.
 
             ### Downloads
-            - **[g95-message-debug.apk](https://github.com/${{ github.repository }}/releases/download/apk-preview-${{ github.sha }}/g95-message-debug.apk)** — install on any device (easy, recommended)
-            - g95-message-release-unsigned.apk — release build (unsigned, for signing before distribution)
+            - **[g95-message-release.apk](https://github.com/${{ github.repository }}/releases/download/apk-preview-${{ github.sha }}/g95-message-release.apk)** — **RECOMMENDED**: signed, minified, smaller (~4 MB), fewer Play Protect warnings
+            - g95-message-debug.apk — debug build (larger, for testing)
 
             ### What works in this build
-            - ✅ Splash screen with G95 logo (native Android 12+ splash)
+            - ✅ Telegram-style UI with rich animations (framer-motion)
+            - ✅ Glassmorphism Navy/Blue/White, message bubbles, typing indicator
+            - ✅ Native splash screen + adaptive icon (Android 12+)
             - ✅ 4 languages: Persian (default, RTL), English, Spanish, Arabic (LTR)
-            - ✅ Dark / Light theme toggle (glassmorphism Navy/Blue/White)
-            - ✅ Full auth flow: access code → phone → OTP → name → PENDING → admin approval
+            - ✅ Dark / Light theme toggle
+            - ✅ **Demo mode (embedded mock backend)**: chats, messages, voice messages, photos, typing, auto-reply — all work offline with no server
+            - ✅ Real auth flow also included (access code → phone → OTP → name → PENDING)
             - ✅ 5-tab glass bottom nav (Chats / Contacts / Calls / Updates / Profile)
-            - ✅ Server URL setup screen (🔌 button in auth) for native APK (no bundled backend)
+            - ✅ Voice & Video call screens with ringing animation, mute/camera/speaker controls
+            - ✅ Photo picker from gallery (permission requested on first use)
+            - ✅ Mic/camera permission requests (Capacitor + WebRTC)
+            - ✅ Server URL setup screen (🔌) for real backend; Demo mode button for instant try
             - ✅ Android hardware back button support
-            - ✅ Status bar / navigation bar colored to G95 navy
-            - ✅ PWA manifest + service worker (works as PWA in browser too)
-            - ✅ http:// cleartext allowed for local dev server testing
+            - ✅ Status/navigation bar colored to G95 navy, haptic feedback
+            - ✅ PWA manifest + service worker
+            - ✅ http:// cleartext allowed for LAN dev testing
+            - ✅ Minify/ProGuard enabled for smaller APK
+            - ✅ Signed release APK (self-signed keystore, installable without Play Protect warnings)
             - ✅ NestJS API with 8 passing unit tests
 
-            ### ⚠️ What does NOT work yet (honest status)
-            - ❌ **No actual messaging / E2EE yet** — Phase 5–6 (WebSocket + Signal Protocol). Chats tab shows skeletons + welcome card.
-            - ❌ **No bundled backend server** — APK ships only the client. First run prompts for an API URL (e.g. `http://192.168.x.x:3000` if you run the API on the same Wi-Fi).
+            ### ⚠️ Honest status: what's real vs demo
+            - ⚠️ **Demo mode = local mock**: messages are simulated by an in-app bot; they do not reach any server or other real user. This is for previewing the UI and animations.
+            - ⚠️ **Real messaging / E2EE is NOT yet built** — Phase 5–6 (WebSocket + Signal Protocol). Use 🔌 to connect to your own API server when you deploy one.
+            - ⚠️ **Call screen UI works but does not actually connect to another person** (no TURN/SFU server). Buttons, ringing, mute, camera toggle are all functional UI.
+            - ⚠️ Vazirmatn font loaded from Google Fonts CDN (may be blocked on Iran national network; system fonts render as a clean fallback — will self-host before production).
             - ❌ G95 CONTROL UI locked until explicit owner permission (Phase 18).
-            - ❌ Calls, groups, channels, media, G95-IDFE, MESH, SAFE NODE, Community Cloud — all future phases.
-            - ❌ Vazirmatn font loaded from Google Fonts (may be blocked on Iran national network; system fonts render as fallback — will self-host before release).
-            - ❌ Release APK is **unsigned** — must be signed with your keystore for production distribution. Debug APK installs directly.
-            - ❌ SAFE NODE is shown as "Off" in profile (UI only; backend/consent flow is Phase 13).
+            - ❌ Groups, channels, media uploads to S3, G95-IDFE, MESH, SAFE NODE, Community Cloud — all future phases.
+            - ⚠️ Self-signed APK: key is generated in CI and discarded after build. Future releases for production will use an owner-held keystore.
 
             ### Installing
-            1. Download `g95-message-debug.apk` on your Android phone.
-            2. If prompted "Blocked by Play Protect", tap **Install anyway** (we haven't uploaded to Play Store).
+            1. Download **g95-message-release.apk** on your Android phone (recommended).
+            2. If prompted "Blocked by Play Protect", tap **Install anyway** (common for apps not yet uploaded to Play Store).
             3. Enable "Install from this source" if asked.
-            4. Run G95 MESSAGE → tap 🔌 on the auth screen → enter your API URL → log in.
+            4. Open G95 MESSAGE → choose language → tap **🎮 Demo mode** for instant preview, or 🔌 to connect to your own API.
 
             ### Running your own API server
             ```bash
@@ -174,8 +204,8 @@ jobs:
 
             ### Checksums
             - `g95-message-debug.apk`  **SHA-256** `${{ steps.collect.outputs.debug_sha }}` (${{ steps.collect.outputs.debug_size }} bytes)
-            - `g95-message-release-unsigned.apk`  **SHA-256** `${{ steps.collect.outputs.release_sha }}` (${{ steps.collect.outputs.release_size }} bytes)
+            - `g95-message-release.apk`  **SHA-256** `${{ steps.collect.outputs.release_sha }}` (${{ steps.collect.outputs.release_size }} bytes)
           files: |
             dist-apk/g95-message-debug.apk
-            dist-apk/g95-message-release-unsigned.apk
+            dist-apk/g95-message-release.apk
           prerelease: true

@@ -45,3 +45,4 @@ apps/message-web/*.jks
 # APK outputs
 *.apk
 *.aab
+*.tsbuildinfo

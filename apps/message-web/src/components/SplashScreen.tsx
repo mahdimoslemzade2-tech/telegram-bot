@@ -3,10 +3,11 @@ import { GlassCard } from './GlassCard';
 import { LanguageSwitch } from './LanguageSwitch';
 import { t, type Lang } from '@/lib/i18n';
 
-export function SplashScreen({ lang, setLang, onContinue }: {
+export function SplashScreen({ lang, setLang, onContinue, onDemo }: {
   lang: Lang;
   setLang: (l: Lang) => void;
   onContinue: () => void;
+  onDemo?: () => void;
 }) {
   return (
     <div className="min-h-screen flex items-center justify-center px-4 safe-top safe-bottom">
@@ -27,6 +28,14 @@ export function SplashScreen({ lang, setLang, onContinue }: {
           <button className="btn-primary w-full mt-5" onClick={onContinue}>
             {t(lang, 'continue')} →
           </button>
+          {onDemo && (
+            <button
+              className="btn-ghost w-full mt-2 text-sm flex items-center justify-center gap-2"
+              onClick={onDemo}
+            >
+              🎮 <span>Demo mode (no server needed)</span>
+            </button>
+          )}
         </GlassCard>
 
         <p className="text-center text-xs opacity-50 mt-6 px-4">{t(lang, 'phaseNote')}</p>
