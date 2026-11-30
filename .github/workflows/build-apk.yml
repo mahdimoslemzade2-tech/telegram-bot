@@ -123,14 +123,17 @@ jobs:
         id: collect
         run: |
           set -e
-          DEBUG_APK=$(find apps/message-web/android/app/build/outputs/apk/debug -name "*.apk" | head -1)
-          RELEASE_APK=$(find apps/message-web/android/app/build/outputs/apk/release -name "*.apk" | head -1)
-          # Check if release APK was actually signed
-          echo "--- Release APK info ---"
-          if command -v apksigner >/dev/null 2>&1; then
-            $ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose "$RELEASE_APK" | head -10 || true
-          elif command -v jarsigner >/dev/null 2>&1; then
-            jarsigner -verify "$RELEASE_APK" || true
+          echo "--- Looking for APKs ---"
+          find apps/message-web/android/app/build/outputs -name "*.apk" -type f || true
+          DEBUG_APK=$(find apps/message-web/android/app/build/outputs/apk/debug -name "*.apk" ! -name "*-unaligned.apk" | head -1)
+          RELEASE_APK=$(find apps/message-web/android/app/build/outputs/apk/release -name "*.apk" ! -name "*-unaligned.apk" | head -1)
+          echo "DEBUG_APK=$DEBUG_APK"
+          echo "RELEASE_APK=$RELEASE_APK"
+          if [ -z "$DEBUG_APK" ] || [ -z "$RELEASE_APK" ]; then
+            echo "ERROR: APK(s) not found!"
+            echo "--- build/outputs tree ---"
+            find apps/message-web/android/app/build/outputs -type f | head -50
+            exit 1
           fi
           echo "--- Size info ---"
           ls -la "$DEBUG_APK" "$RELEASE_APK"
@@ -142,11 +145,6 @@ jobs:
           echo "debug_sha=$(sha256sum dist-apk/g95-message-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "release_sha=$(sha256sum dist-apk/g95-message-release.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           ls -la dist-apk/
-          # Verify APK signatures / contents via aapt if available
-          if command -v aapt >/dev/null 2>&1; then
-            echo "--- Package name ---"
-            aapt dump badging dist-apk/g95-message-debug.apk | head -5
-          fi
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
