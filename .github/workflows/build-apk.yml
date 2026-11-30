@@ -99,13 +99,26 @@ jobs:
         working-directory: apps/message-web/android
         run: chmod +x gradlew
 
+      - name: Test Gradle wrapper
+        working-directory: apps/message-web/android
+        run: ./gradlew --version
+
       - name: Build debug APK
         working-directory: apps/message-web/android
-        run: ./gradlew assembleDebug
+        run: |
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/gradle-debug.log
+          EXIT=${PIPESTATUS[0]}
+          echo "Gradle exit code: $EXIT"
+          tail -200 /tmp/gradle-debug.log
+          exit $EXIT
 
-      - name: Build release APK (unsigned)
-        working-directory: apps/message-web/android
-        run: ./gradlew assembleRelease
+      - name: Upload gradle log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: /tmp/gradle-debug.log
+          retention-days: 7
 
       - name: Collect APKs and check
         id: collect
