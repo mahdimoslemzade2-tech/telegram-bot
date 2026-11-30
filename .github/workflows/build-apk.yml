@@ -1,4 +1,4 @@
-name: Build G95 APK (debug + release-unsigned)
+name: Build G95 APK (debug + signed release)
 
 on:
   workflow_dispatch:
@@ -33,19 +33,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-
-      - name: Generate signing keystore
-        run: |
-          # Generate a self-signed keystore for signing the release APK.
-          # For production you would upload a real keystore as a GitHub secret.
-          keytool -genkey -v \
-            -keystore apps/message-web/android/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=G95 Messenger, OU=G95, O=G95, L=Tehran, ST=THR, C=IR"
-          echo "✓ keystore generated"
 
       - name: Cache Gradle
         uses: actions/cache@v4
@@ -94,6 +81,27 @@ jobs:
         working-directory: apps/message-web
         run: node scripts/patch-android.mjs
 
+      - name: Generate signing keystore
+        working-directory: apps/message-web
+        run: |
+          # Generate a self-signed keystore for signing the release APK.
+          # The android/ directory now exists (cap add android ran earlier).
+          # For production you would upload a real keystore as a GitHub secret.
+          mkdir -p android
+          if [ ! -f android/debug.keystore ]; then
+            keytool -genkey -v \
+              -keystore android/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=G95 Messenger, OU=G95, O=G95, L=Tehran, ST=THR, C=IR"
+            echo "✓ keystore generated"
+          else
+            echo "✓ keystore already exists"
+          fi
+          ls -la android/debug.keystore
+
       - name: Build debug APK
         working-directory: apps/message-web/android
         run: ./gradlew assembleDebug
@@ -121,9 +129,9 @@ jobs:
           cp "$DEBUG_APK"   dist-apk/g95-message-debug.apk
           cp "$RELEASE_APK" dist-apk/g95-message-release.apk
           echo "debug_size=$(stat -c%s dist-apk/g95-message-debug.apk)" >> "$GITHUB_OUTPUT"
-          echo "release_size=$(stat -c%s dist-apk/g95-message-release-unsigned.apk)" >> "$GITHUB_OUTPUT"
+          echo "release_size=$(stat -c%s dist-apk/g95-message-release.apk)" >> "$GITHUB_OUTPUT"
           echo "debug_sha=$(sha256sum dist-apk/g95-message-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "release_sha=$(sha256sum dist-apk/g95-message-release-unsigned.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "release_sha=$(sha256sum dist-apk/g95-message-release.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           ls -la dist-apk/
           # Verify APK signatures / contents via aapt if available
           if command -v aapt >/dev/null 2>&1; then
