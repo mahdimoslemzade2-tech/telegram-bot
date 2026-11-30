@@ -1,0 +1,181 @@
+name: Build G95 APK (debug + release-unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/20ed50af-telegram-bot]
+    paths:
+      - 'apps/message-web/**'
+      - 'apps/api/**'
+      - 'packages/**'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run API unit tests
+        run: npm test
+
+      - name: Build web (static export)
+        run: npm run build:web
+
+      - name: Build web dev (for dev server sanity check)
+        run: |
+          # Quick static-export smoke test: ensure index.html and key assets exist
+          test -f apps/message-web/out/index.html
+          test -f apps/message-web/out/manifest.webmanifest
+          test -f apps/message-web/out/icon-512.png
+          test -f apps/message-web/out/sw.js
+          echo "✓ Static export contains expected files"
+
+      - name: Add Capacitor Android platform
+        working-directory: apps/message-web
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Capacitor sync
+        working-directory: apps/message-web
+        run: npx cap sync android
+
+      - name: Write local.properties
+        working-directory: apps/message-web/android
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Patch Android project (colors, cleartext, theme)
+        working-directory: apps/message-web
+        run: node scripts/patch-android.mjs
+
+      - name: Build debug APK
+        working-directory: apps/message-web/android
+        run: ./gradlew assembleDebug
+
+      - name: Build release APK (unsigned)
+        working-directory: apps/message-web/android
+        run: ./gradlew assembleRelease
+
+      - name: Collect APKs and check
+        id: collect
+        run: |
+          set -e
+          DEBUG_APK=$(find apps/message-web/android/app/build/outputs/apk/debug -name "*.apk" | head -1)
+          RELEASE_APK=$(find apps/message-web/android/app/build/outputs/apk/release -name "*.apk" | head -1)
+          mkdir -p dist-apk
+          cp "$DEBUG_APK"   dist-apk/g95-message-debug.apk
+          cp "$RELEASE_APK" dist-apk/g95-message-release-unsigned.apk
+          echo "debug_size=$(stat -c%s dist-apk/g95-message-debug.apk)" >> "$GITHUB_OUTPUT"
+          echo "release_size=$(stat -c%s dist-apk/g95-message-release-unsigned.apk)" >> "$GITHUB_OUTPUT"
+          echo "debug_sha=$(sha256sum dist-apk/g95-message-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "release_sha=$(sha256sum dist-apk/g95-message-release-unsigned.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          ls -la dist-apk/
+          # Verify APK signatures / contents via aapt if available
+          if command -v aapt >/dev/null 2>&1; then
+            echo "--- Package name ---"
+            aapt dump badging dist-apk/g95-message-debug.apk | head -5
+          fi
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g95-message-debug
+          path: dist-apk/g95-message-debug.apk
+          retention-days: 30
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g95-message-release-unsigned
+          path: dist-apk/g95-message-release-unsigned.apk
+          retention-days: 30
+
+      - name: Create GitHub pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-preview-${{ github.sha }}
+          name: G95 MESSAGE — APK Preview (${{ github.run_number }})
+          body: |
+            Automated build of **G95 MESSAGE** PWA wrapped with Capacitor for Android.
+
+            ### Downloads
+            - **[g95-message-debug.apk](https://github.com/${{ github.repository }}/releases/download/apk-preview-${{ github.sha }}/g95-message-debug.apk)** — install on any device (easy, recommended)
+            - g95-message-release-unsigned.apk — release build (unsigned, for signing before distribution)
+
+            ### What works in this build
+            - ✅ Splash screen with G95 logo (native Android 12+ splash)
+            - ✅ 4 languages: Persian (default, RTL), English, Spanish, Arabic (LTR)
+            - ✅ Dark / Light theme toggle (glassmorphism Navy/Blue/White)
+            - ✅ Full auth flow: access code → phone → OTP → name → PENDING → admin approval
+            - ✅ 5-tab glass bottom nav (Chats / Contacts / Calls / Updates / Profile)
+            - ✅ Server URL setup screen (🔌 button in auth) for native APK (no bundled backend)
+            - ✅ Android hardware back button support
+            - ✅ Status bar / navigation bar colored to G95 navy
+            - ✅ PWA manifest + service worker (works as PWA in browser too)
+            - ✅ http:// cleartext allowed for local dev server testing
+            - ✅ NestJS API with 8 passing unit tests
+
+            ### ⚠️ What does NOT work yet (honest status)
+            - ❌ **No actual messaging / E2EE yet** — Phase 5–6 (WebSocket + Signal Protocol). Chats tab shows skeletons + welcome card.
+            - ❌ **No bundled backend server** — APK ships only the client. First run prompts for an API URL (e.g. `http://192.168.x.x:3000` if you run the API on the same Wi-Fi).
+            - ❌ G95 CONTROL UI locked until explicit owner permission (Phase 18).
+            - ❌ Calls, groups, channels, media, G95-IDFE, MESH, SAFE NODE, Community Cloud — all future phases.
+            - ❌ Vazirmatn font loaded from Google Fonts (may be blocked on Iran national network; system fonts render as fallback — will self-host before release).
+            - ❌ Release APK is **unsigned** — must be signed with your keystore for production distribution. Debug APK installs directly.
+            - ❌ SAFE NODE is shown as "Off" in profile (UI only; backend/consent flow is Phase 13).
+
+            ### Installing
+            1. Download `g95-message-debug.apk` on your Android phone.
+            2. If prompted "Blocked by Play Protect", tap **Install anyway** (we haven't uploaded to Play Store).
+            3. Enable "Install from this source" if asked.
+            4. Run G95 MESSAGE → tap 🔌 on the auth screen → enter your API URL → log in.
+
+            ### Running your own API server
+            ```bash
+            git checkout ${{ github.sha }}
+            npm install
+            npm run dev:api   # starts API on :3000
+            ```
+            Expose port 3000 to your local network or via a tunnel, then enter that URL in the APK.
+            Dev seed an access code via `POST /api/v1/dev/seed-access-code` with header `x-admin-role: ADMIN`.
+
+            ### Checksums
+            - `g95-message-debug.apk`  **SHA-256** `${{ steps.collect.outputs.debug_sha }}` (${{ steps.collect.outputs.debug_size }} bytes)
+            - `g95-message-release-unsigned.apk`  **SHA-256** `${{ steps.collect.outputs.release_sha }}` (${{ steps.collect.outputs.release_size }} bytes)
+          files: |
+            dist-apk/g95-message-debug.apk
+            dist-apk/g95-message-release-unsigned.apk
+          prerelease: true

@@ -1,0 +1,35 @@
+{
+  "name": "@g95/message-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "NEXT_EXPORT=1 next build",
+    "start": "next start -p 3001",
+    "lint": "next lint",
+    "cap:add:android": "cap add android",
+    "cap:sync": "cap sync android",
+    "apk": "npm run build && npx cap sync android && node scripts/patch-android.mjs && cd android && ./gradlew assembleDebug",
+    "patch:android": "node scripts/patch-android.mjs"
+  },
+  "dependencies": {
+    "next": "14",
+    "react": "18",
+    "react-dom": "18"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@capacitor/status-bar": "^8.0.4",
+    "@types/node": "^20",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "autoprefixer": "^10",
+    "postcss": "^8",
+    "tailwindcss": "^3",
+    "typescript": "^5"
+  }
+}

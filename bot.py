@@ -1,7 +1,12 @@
+import os
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 
-TOKEN = "8493759372:AAF6vQs5YVQBtDUpJZqWVvWZSqR1P74Sin8"
+# SECURITY: token must come from environment, never hardcoded.
+# NOTE: the previous token was committed to git history — rotate it in BotFather.
+TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+if not TOKEN:
+    raise RuntimeError("TELEGRAM_BOT_TOKEN environment variable is not set")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [

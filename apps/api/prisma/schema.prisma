@@ -1,0 +1,201 @@
+// G95 — PostgreSQL schema (Prisma)
+// Production persistence model. Dev/test uses an in-memory repository
+// with the same semantics (see src/auth/auth.repository.ts).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum NodeHealth {
+  HEALTHY
+  DEGRADED
+  SUSPECTED
+  OFFLINE
+  RECOVERING
+  FENCED
+}
+
+enum NodeType {
+  DATACENTER
+  VPS
+  SERVER
+  PHONE
+  BOOTSTRAP
+}
+
+enum PermissionStatus {
+  PENDING
+  APPROVED
+  REVOKED
+}
+
+enum MediaQuality {
+  ORIGINAL
+  HD
+  STANDARD
+  COMPRESSED
+}
+
+enum ReportCategory {
+  HARASSMENT
+  IMPERSONATION
+  SPAM
+  THREAT
+  INAPPROPRIATE
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  ACTIONED
+  DISMISSED
+}
+
+model AccessCode {
+  id        String    @id @default(uuid())
+  codeHash  String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime?
+  usedAt    DateTime?
+  revokedAt DateTime?
+}
+
+model User {
+  id                  String             @id @default(uuid())
+  phone               String             @unique
+  firstName           String
+  lastName            String
+  status              RegistrationStatus @default(PENDING)
+  role                UserRole           @default(USER)
+  storageQuotaBytes   BigInt             @default(524288000)
+  storageUsedBytes    BigInt             @default(0)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  sessions            Session[]
+  auditLogs           AuditLog[]         @relation("AuditActor")
+}
+
+model OtpChallenge {
+  id         String    @id @default(uuid())
+  phone      String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  maxAttempts Int      @default(5)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model Session {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  deviceInfo String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id])
+  action     String
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([action, createdAt])
+}
+
+// Community Cloud + MESH node registry (G95-IDFE Node Registry)
+model NodeRegistry {
+  id                String           @id @default(uuid())
+  nodeId            String           @unique
+  ownerId           String?
+  type              NodeType
+  cpuCores          Int?
+  ramMb             Int?
+  storageMb         Int?
+  bandwidthMbps     Int?
+  region            String?
+  health            NodeHealth       @default(OFFLINE)
+  trustLevel        Int              @default(0)
+  softwareVersion   String?
+  permissionStatus  PermissionStatus @default(PENDING)
+  lastSeenAt        DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+}
+
+// E2EE message envelope — server only ever sees ciphertext + routing metadata
+model MessageEnvelope {
+  id          String    @id @default(uuid())
+  senderId    String
+  recipientId String?
+  groupId     String?
+  ciphertext  String
+  nonce       String
+  keyVersion  Int       @default(1)
+  ttlSeconds  Int?
+  expiresAt   DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([recipientId, deliveredAt])
+}
+
+// Media metadata — file bytes live in Object Storage, never in DB blobs
+model MediaObject {
+  id           String      @id @default(uuid())
+  ownerId      String
+  objectKey    String      @unique
+  mimeType     String
+  sizeBytes    BigInt
+  quality      MediaQuality @default(STANDARD)
+  width        Int?
+  height       Int?
+  durationSec  Int?
+  createdAt    DateTime    @default(now())
+}
+
+model Report {
+  id         String         @id @default(uuid())
+  reporterId String
+  targetType String
+  targetId   String
+  category   ReportCategory
+  status     ReportStatus   @default(OPEN)
+  adminNotes String?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+}
+
+model StorageQuota {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  allocatedBytes  BigInt
+  usedBytes       BigInt   @default(0)
+  updatedAt       DateTime @updatedAt
+}

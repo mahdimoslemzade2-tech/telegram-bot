@@ -1,0 +1,8 @@
+NOTE
+====
+In this preview APK, Vazirmatn and Inter fonts are loaded from Google Fonts CDN.
+If Google Fonts is blocked (e.g. on Iran national network), the app falls back
+to system fonts which render correctly but without Vazirmatn style.
+
+For Phase 19 (production), these fonts must be self-hosted under public/fonts/
+so the app has zero foreign-CDN dependency.
