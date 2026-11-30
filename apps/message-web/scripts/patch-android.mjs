@@ -103,7 +103,8 @@ writeFileSync(join(colorsDir, 'colors.xml'), colorsXml, 'utf8');
 console.log('✓ colors.xml written');
 
 /* ---------- styles.xml: Apply G95 theme to status/nav bars + splash ---------- */
-const stylesXml = `<?xml version="1.0" encoding="utf-8"?>
+const stylesPath = join(colorsDir, 'styles.xml');
+let stylesXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Base application theme with G95 navy -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
@@ -116,17 +117,27 @@ const stylesXml = `<?xml version="1.0" encoding="utf-8"?>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
 
-    <!-- Splash theme (Android 12+ uses this pre-launch) -->
-    <style name="AppTheme.Splash" parent="Theme.SplashScreen">
+    <!-- NoActionBar variant required by Capacitor MainActivity -->
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">@null</item>
+        <item name="android:statusBarColor">@color/status_bar_color</item>
+        <item name="android:navigationBarColor">@color/navigation_bar_color</item>
+    </style>
+
+    <!-- Launch/splash theme (required by MainActivity android:theme) -->
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash</item>
         <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
-        <item name="postSplashScreenTheme">@style/AppTheme</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
         <item name="android:statusBarColor">@color/status_bar_color</item>
         <item name="android:navigationBarColor">@color/navigation_bar_color</item>
     </style>
 </resources>
 `;
-writeFileSync(join(colorsDir, 'styles.xml'), stylesXml, 'utf8');
+// Merge rather than overwrite: if original already exists, just replace with our full set.
+writeFileSync(stylesPath, stylesXml, 'utf8');
 console.log('✓ styles.xml written');
 
 /* ---------- network_security_config.xml: allow cleartext ---------- */
@@ -222,17 +233,6 @@ if (!existsSync(debugKeystore)) {
   } catch (e) {
     console.log('⚠ keytool not available; skipping keystore generation (CI will generate one)');
   }
-}
-
-/* ---------- variables.gradle: pin compile/target SDK to a stable version ---------- */
-const varPath = join(androidDir, 'variables.gradle');
-if (existsSync(varPath)) {
-  let v = readFileSync(varPath, 'utf8');
-  // Capacitor 8 may ship with compileSdk=36 (Android 16 preview); pin to 35 for stable builds.
-  v = v.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 35');
-  v = v.replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 35');
-  writeFileSync(varPath, v, 'utf8');
-  console.log('✓ variables.gradle pinned to compileSdk/targetSdk 35');
 }
 
 /* ---------- proguard-rules.pro (keep Capacitor + WebView) ---------- */
