@@ -84,9 +84,6 @@ jobs:
       - name: Generate signing keystore
         working-directory: apps/message-web
         run: |
-          # Generate a self-signed keystore for signing the release APK.
-          # The android/ directory now exists (cap add android ran earlier).
-          # For production you would upload a real keystore as a GitHub secret.
           mkdir -p android
           if [ ! -f android/debug.keystore ]; then
             keytool -genkey -v \
@@ -101,14 +98,26 @@ jobs:
             echo "✓ keystore already exists"
           fi
           ls -la android/debug.keystore
+          echo "--- patched build.gradle ---"
+          cat android/app/build.gradle
 
       - name: Build debug APK
         working-directory: apps/message-web/android
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/debug-build.log
 
       - name: Build release APK (signed with generated keystore)
         working-directory: apps/message-web/android
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease --stacktrace 2>&1 | tee /tmp/release-build.log
+
+      - name: Upload Gradle build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-logs
+          path: |
+            /tmp/debug-build.log
+            /tmp/release-build.log
+          retention-days: 7
 
       - name: Collect APKs and check
         id: collect
