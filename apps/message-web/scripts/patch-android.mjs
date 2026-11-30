@@ -56,18 +56,22 @@ if (!existsSync(colorsPath)) {
     <color name="colorPrimary">#1b2b7a</color>
     <color name="colorPrimaryDark">#0a0f2c</color>
     <color name="colorAccent">#3b82f6</color>
-    <color name="ic_launcher_background">#0a0f2c</color>
 </resources>
 `, 'utf8');
   console.log('✓ colors.xml written');
-} else {
-  // Append ic_launcher_background color if missing (for adaptive icon)
-  let c = readFileSync(colorsPath, 'utf8');
-  if (!c.includes('ic_launcher_background')) {
-    c = c.replace('</resources>', '    <color name="ic_launcher_background">#0a0f2c</color>\n</resources>');
-    writeFileSync(colorsPath, c, 'utf8');
-  }
-  console.log('✓ colors.xml updated');
+}
+
+// Override adaptive-icon background color to G95 navy. Capacitor creates
+// values/ic_launcher_background.xml defaulting to white; replace it.
+const icBgPath = path.join(colorsDir, 'ic_launcher_background.xml');
+if (existsSync(icBgPath)) {
+  writeFileSync(icBgPath,
+`<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#0a0f2c</color>
+</resources>
+`, 'utf8');
+  console.log('✓ ic_launcher_background color overridden to navy');
 }
 
 // 4. Adaptive icon (G95 logo foreground + navy background)
